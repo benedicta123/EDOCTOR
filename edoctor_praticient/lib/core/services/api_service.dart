@@ -791,6 +791,21 @@ class ApiService {
     throw Exception(_msg(r, 'Hôpital inaccessible'));
   }
 
+  static Future<HospitalModel> updateMyHospital(
+      Map<String, dynamic> fields) async {
+    final token = await StorageService.getToken();
+    final r = await http.put(
+      Uri.parse('$baseUrl${ApiConstants.myHospital}'),
+      headers: _headers(token, json: true),
+      body: jsonEncode(fields),
+    );
+    if (r.statusCode == 200) {
+      return HospitalModel.fromJson(jsonDecode(r.body) as Map<String, dynamic>);
+    }
+    throw Exception(
+        _msg(r, 'Mise à jour des informations de l\'hôpital impossible'));
+  }
+
   static Future<Map<String, dynamic>> getHospitalStaff() async {
     final token = await StorageService.getToken();
     final r = await http.get(

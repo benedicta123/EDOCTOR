@@ -23,12 +23,51 @@ class _HospitalProfileScreenState extends State<HospitalProfileScreen> {
   UserModel? _user;
   HospitalModel? _hospital;
   bool _loading = true;
+  bool _editing = false;
+  bool _saving = false;
   bool _uploadingDocument = false;
+
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _addressCtrl;
+  late final TextEditingController _phoneCtrl;
+  late final TextEditingController _emailCtrl;
+  late final TextEditingController _feeCtrl;
+  late final TextEditingController _latCtrl;
+  late final TextEditingController _lngCtrl;
 
   @override
   void initState() {
     super.initState();
+    _nameCtrl = TextEditingController();
+    _addressCtrl = TextEditingController();
+    _phoneCtrl = TextEditingController();
+    _emailCtrl = TextEditingController();
+    _feeCtrl = TextEditingController();
+    _latCtrl = TextEditingController();
+    _lngCtrl = TextEditingController();
     _load();
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _addressCtrl.dispose();
+    _phoneCtrl.dispose();
+    _emailCtrl.dispose();
+    _feeCtrl.dispose();
+    _latCtrl.dispose();
+    _lngCtrl.dispose();
+    super.dispose();
+  }
+
+  void _fillControllers(HospitalModel hospital) {
+    _nameCtrl.text = hospital.name;
+    _addressCtrl.text = hospital.address ?? '';
+    _phoneCtrl.text = hospital.phone ?? '';
+    _emailCtrl.text = hospital.officialEmail ?? '';
+    _feeCtrl.text = hospital.consultationFee.toInt().toString();
+    _latCtrl.text = hospital.latitude?.toString() ?? '';
+    _lngCtrl.text = hospital.longitude?.toString() ?? '';
   }
 
   Future<void> _load() async {
@@ -42,6 +81,7 @@ class _HospitalProfileScreenState extends State<HospitalProfileScreen> {
           _hospital = hospital;
           _loading = false;
         });
+        _fillControllers(hospital);
       }
     } catch (e) {
       if (mounted) {
@@ -52,6 +92,79 @@ class _HospitalProfileScreenState extends State<HospitalProfileScreen> {
           error: true,
         );
       }
+    }
+  }
+
+  Future<void> _save() async {
+    final name = _nameCtrl.text.trim();
+    if (name.isEmpty) {
+      showMsg(context, 'Le nom de l’établissement est obligatoire.', error: true);
+      return;
+    }
+
+    final feeText = _feeCtrl.text.trim();
+    final fee = double.tryParse(feeText);
+    if (feeText.isNotEmpty && (fee == null || fee < 500)) {
+      showMsg(
+        context,
+        'Le tarif de consultation doit être d’au moins 500 FCFA.',
+        error: true,
+      );
+      return;
+    }
+
+    final latText = _latCtrl.text.trim();
+    final lngText = _lngCtrl.text.trim();
+    double? lat;
+    double? lng;
+    if (latText.isNotEmpty) {
+      lat = double.tryParse(latText.replaceAll(',', '.'));
+      if (lat == null || lat < -90 || lat > 90) {
+        showMsg(context, 'Latitude GPS invalide (-90 à 90).', error: true);
+        return;
+      }
+    }
+    if (lngText.isNotEmpty) {
+      lng = double.tryParse(lngText.replaceAll(',', '.'));
+      if (lng == null || lng < -180 || lng > 180) {
+        showMsg(context, 'Longitude GPS invalide (-180 à 180).', error: true);
+        return;
+      }
+    }
+
+    setState(() => _saving = true);
+    try {
+      final fields = <String, dynamic>{
+        'name': name,
+        if (_addressCtrl.text.trim().isNotEmpty)
+          'address': _addressCtrl.text.trim(),
+        if (_phoneCtrl.text.trim().isNotEmpty)
+          'phone': _phoneCtrl.text.trim(),
+        if (_emailCtrl.text.trim().isNotEmpty)
+          'official_email': _emailCtrl.text.trim(),
+        'consultation_fee': ?fee,
+        'latitude': ?lat,
+        'longitude': ?lng,
+      };
+      final updated = await ApiService.updateMyHospital(fields);
+      if (mounted) {
+        setState(() {
+          _hospital = updated;
+          _editing = false;
+        });
+        _fillControllers(updated);
+        showMsg(context, 'Informations de l’établissement mises à jour.');
+      }
+    } catch (e) {
+      if (mounted) {
+        showMsg(
+          context,
+          e.toString().replaceFirst('Exception: ', ''),
+          error: true,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
   }
 
@@ -138,6 +251,9 @@ class _HospitalProfileScreenState extends State<HospitalProfileScreen> {
                   children: [
                     _buildHospitalHeader(hospital),
                     const SizedBox(height: 16),
+                    if (_editing)
+                      _buildEditPanel(hospital)
+                    else ...[
                     Row(
                       children: [
                         Expanded(
@@ -296,8 +412,164 @@ class _HospitalProfileScreenState extends State<HospitalProfileScreen> {
                       ],
                     ),
                     const SizedBox(height: 8),
+                    ],
                   ],
                 ),
+    );
+  }
+
+  Widget _buildEditPanel(HospitalModel hospital) {
+    return Container(
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.primary.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: AppColors.primary.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(Icons.edit_note_rounded,
+                    color: AppColors.primary, size: 19),
+              ),
+              const SizedBox(width: 11),
+              const Expanded(
+                child: Text(
+                  'Modifier les informations de l’établissement',
+                  style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 16,
+                      color: AppColors.textPrimary),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Annuler',
+                onPressed: () => setState(() {
+                  _editing = false;
+                  _fillControllers(hospital);
+                }),
+                icon: const Icon(Icons.close_rounded),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          TextFormField(
+            controller: _nameCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Nom de l’établissement',
+              prefixIcon: Icon(Icons.apartment_rounded, size: 20),
+            ),
+          ),
+          const SizedBox(height: 14),
+          TextFormField(
+            controller: _addressCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Adresse complète',
+              prefixIcon: Icon(Icons.location_on_outlined, size: 20),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: TextFormField(
+                  controller: _phoneCtrl,
+                  keyboardType: TextInputType.phone,
+                  decoration: const InputDecoration(
+                    labelText: 'Téléphone officiel',
+                    prefixIcon: Icon(Icons.phone_outlined, size: 20),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: TextFormField(
+                  controller: _emailCtrl,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: const InputDecoration(
+                    labelText: 'E-mail officiel',
+                    prefixIcon: Icon(Icons.email_outlined, size: 20),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          TextFormField(
+            controller: _feeCtrl,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(
+              labelText: 'Tarif consultation (FCFA)',
+              hintText: 'Minimum 500 FCFA',
+              prefixIcon: Icon(Icons.payments_outlined, size: 20),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: TextFormField(
+                  controller: _latCtrl,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true, signed: true),
+                  decoration: const InputDecoration(
+                    labelText: 'Latitude GPS',
+                    prefixIcon: Icon(Icons.my_location_rounded, size: 20),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: TextFormField(
+                  controller: _lngCtrl,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true, signed: true),
+                  decoration: const InputDecoration(
+                    labelText: 'Longitude GPS',
+                    prefixIcon: Icon(Icons.explore_outlined, size: 20),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 22),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: () => setState(() {
+                    _editing = false;
+                    _fillControllers(hospital);
+                  }),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(50),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14)),
+                  ),
+                  child: const Text('Annuler'),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: CustomButton(
+                  label: 'Enregistrer',
+                  isLoading: _saving,
+                  onPressed: _save,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
@@ -345,6 +617,18 @@ class _HospitalProfileScreenState extends State<HospitalProfileScreen> {
                     ),
                     const SizedBox(width: 10),
                     StatusChip(status: hospital.status),
+                    const SizedBox(width: 8),
+                    IconButton(
+                      tooltip: 'Modifier les informations',
+                      onPressed: () => setState(() {
+                        _editing = true;
+                        _fillControllers(hospital);
+                      }),
+                      icon: const Icon(Icons.edit_rounded, color: Colors.white),
+                      style: IconButton.styleFrom(
+                        backgroundColor: Colors.white.withValues(alpha: 0.08),
+                      ),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 6),
