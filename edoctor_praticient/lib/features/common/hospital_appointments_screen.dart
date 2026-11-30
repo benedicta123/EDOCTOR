@@ -565,6 +565,11 @@ class _HospitalAppointmentsScreenState
         statusColor = const Color(0xFFDC2626);
         statusLabel = 'Annulée';
         break;
+      case 'rate':
+        statusBg = const Color(0xFFFEE2E2);
+        statusColor = const Color(0xFFB91C1C);
+        statusLabel = 'Raté';
+        break;
       case 'reserve':
       default:
         statusBg = const Color(0xFFFEF3C7);

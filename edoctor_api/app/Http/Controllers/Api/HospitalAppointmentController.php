@@ -69,13 +69,15 @@ class HospitalAppointmentController extends Controller
      */
     public function getSlots(Request $request, Hospital $hospital): JsonResponse
     {
+        HospitalAppointment::markExpiredAsMissed();
+
         $date = $request->query('date', now()->toDateString());
         $department = $request->query('department');
 
         // Récupérer les réservations existantes pour cette date
         $bookedSlotsQuery = HospitalAppointment::where('hospital_id', $hospital->id)
             ->whereDate('appointment_date', $date)
-            ->whereNotIn('status', ['annule']);
+            ->whereNotIn('status', ['annule', 'rate']);
 
         if ($department) {
             $bookedSlotsQuery->where('department', $department);
@@ -98,11 +100,13 @@ class HospitalAppointmentController extends Controller
 
         foreach (self::DEFAULT_TIME_SLOTS as $slot) {
             $booked = $bookedCounts[$slot] ?? 0;
+            $isPast = HospitalAppointment::isSlotPast($date, $slot);
             $slots[] = [
                 'time_slot' => $slot,
                 'booked_count' => $booked,
-                'available' => $booked < $maxPerSlot,
-                'remaining' => max(0, $maxPerSlot - $booked),
+                'available' => !$isPast && ($booked < $maxPerSlot),
+                'remaining' => $isPast ? 0 : max(0, $maxPerSlot - $booked),
+                'is_past' => $isPast,
             ];
         }
 
@@ -140,12 +144,18 @@ class HospitalAppointmentController extends Controller
 
         $hospital = Hospital::findOrFail($validated['hospital_id']);
 
+        if (HospitalAppointment::isSlotPast($validated['appointment_date'], $validated['time_slot'])) {
+            return response()->json([
+                'message' => 'Ce créneau horaire est déjà passé. Veuillez choisir un créneau à venir.',
+            ], 422);
+        }
+
         // Vérifier si le patient a déjà un RDV pour ce même créneau
         $existing = HospitalAppointment::where('patient_id', $user->id)
             ->where('hospital_id', $hospital->id)
             ->whereDate('appointment_date', $validated['appointment_date'])
             ->where('time_slot', $validated['time_slot'])
-            ->whereNotIn('status', ['annule'])
+            ->whereNotIn('status', ['annule', 'rate'])
             ->first();
 
         if ($existing) {
@@ -207,6 +217,8 @@ class HospitalAppointmentController extends Controller
      */
     public function myAppointments(Request $request): JsonResponse
     {
+        HospitalAppointment::markExpiredAsMissed();
+
         $user = $request->user();
 
         $appointments = HospitalAppointment::with(['hospital', 'doctor:id,name,specialty,phone'])
@@ -226,6 +238,8 @@ class HospitalAppointmentController extends Controller
      */
     public function queue(Request $request): JsonResponse
     {
+        HospitalAppointment::markExpiredAsMissed();
+
         $user = $request->user();
 
         if (! $user->isHospitalAdmin() && ! $user->isDoctor() && ! $user->isAdmin()) {

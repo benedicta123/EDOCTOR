@@ -29,12 +29,14 @@ class SlotModel {
   final int bookedCount;
   final bool available;
   final int remaining;
+  final bool isPast;
 
   const SlotModel({
     required this.timeSlot,
     required this.bookedCount,
     required this.available,
     required this.remaining,
+    this.isPast = false,
   });
 
   factory SlotModel.fromJson(Map<String, dynamic> json) => SlotModel(
@@ -42,6 +44,7 @@ class SlotModel {
         bookedCount: (json['booked_count'] as num?)?.toInt() ?? 0,
         available: json['available'] as bool? ?? false,
         remaining: (json['remaining'] as num?)?.toInt() ?? 0,
+        isPast: json['is_past'] as bool? ?? false,
       );
 }
 
@@ -149,6 +152,8 @@ class HospitalAppointmentModel {
         return 'Terminé';
       case 'annule':
         return 'Annulé';
+      case 'rate':
+        return 'Raté';
       default:
         return status;
     }
@@ -166,6 +171,8 @@ class HospitalAppointmentModel {
         return const Color(0xFF9E9E9E);
       case 'annule':
         return const Color(0xFFF44336);
+      case 'rate':
+        return const Color(0xFFDC2626);
       default:
         return const Color(0xFF9E9E9E);
     }
@@ -173,5 +180,5 @@ class HospitalAppointmentModel {
 
   bool get isCancellable => status == 'reserve';
   bool get isActive => status == 'reserve' || status == 'en_attente' || status == 'en_consultation';
-  bool get isDone => status == 'termine' || status == 'annule';
+  bool get isDone => status == 'termine' || status == 'annule' || status == 'rate';
 }

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Support\Carbon;
 use App\Models\Traits\HasSafeUtf8Attributes;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -82,7 +83,77 @@ class HospitalAppointment extends Model
 
     public function scopeActive(Builder $query): Builder
     {
-        return $query->whereNotIn('status', ['termine', 'annule']);
+        return $query->whereNotIn('status', ['termine', 'annule', 'rate']);
+    }
+
+    /**
+     * Vérifie si un créneau horaire (ex: "08:00 - 08:30") pour une date donnée est déjà passé (heure de début atteinte ou date passée).
+     */
+    public static function isSlotPast(string $date, string $timeSlot): bool
+    {
+        $targetDate = Carbon::parse($date)->startOfDay();
+        $today = now()->startOfDay();
+
+        if ($targetDate->lt($today)) {
+            return true;
+        }
+
+        if ($targetDate->gt($today)) {
+            return false;
+        }
+
+        $parts = explode('-', $timeSlot);
+        $startTime = trim($parts[0] ?? '');
+        if ($startTime === '') {
+            return false;
+        }
+
+        return now()->format('H:i') >= $startTime;
+    }
+
+    /**
+     * Vérifie si un créneau horaire (ex: "08:00 - 08:30") est complètement terminé.
+     */
+    public static function isSlotEnded(string $date, string $timeSlot): bool
+    {
+        $targetDate = Carbon::parse($date)->startOfDay();
+        $today = now()->startOfDay();
+
+        if ($targetDate->lt($today)) {
+            return true;
+        }
+
+        if ($targetDate->gt($today)) {
+            return false;
+        }
+
+        $parts = explode('-', $timeSlot);
+        $endTime = trim($parts[1] ?? $parts[0] ?? '');
+        if ($endTime === '') {
+            return false;
+        }
+
+        return now()->format('H:i') > $endTime;
+    }
+
+    /**
+     * Marque automatiquement comme "rate" les réservations non validées dont la date/créneau est dépassé(e).
+     */
+    public static function markExpiredAsMissed(): int
+    {
+        $candidates = self::where('status', 'reserve')
+            ->whereDate('appointment_date', '<=', now()->toDateString())
+            ->get();
+
+        $count = 0;
+        foreach ($candidates as $appointment) {
+            if (self::isSlotEnded($appointment->appointment_date->toDateString(), $appointment->time_slot)) {
+                $appointment->update(['status' => 'rate']);
+                $count++;
+            }
+        }
+
+        return $count;
     }
 
     /**

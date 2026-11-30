@@ -734,8 +734,8 @@ class _BookingFlowState extends State<_BookingFlow> {
 
   // Étape 3 — Choisir le créneau horaire
   Widget _buildStepSlot() {
-    final available = _slots.where((s) => s.available).toList();
-    final full = _slots.where((s) => !s.available).toList();
+    final available = _slots.where((s) => s.available && !s.isPast).toList();
+    final full = _slots.where((s) => !s.available && !s.isPast).toList();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
