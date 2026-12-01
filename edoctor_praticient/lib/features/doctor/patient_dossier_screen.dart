@@ -54,6 +54,19 @@ class _PatientDossierScreenState extends State<PatientDossierScreen> {
     }
   }
 
+  String _formatBirthDate(dynamic raw) {
+    final s = raw?.toString().trim() ?? '';
+    if (s.isEmpty) return 'date non renseignée';
+    final dt = DateTime.tryParse(s);
+    if (dt != null) {
+      final y = dt.year.toString().padLeft(4, '0');
+      final m = dt.month.toString().padLeft(2, '0');
+      final d = dt.day.toString().padLeft(2, '0');
+      return '$y-$m-$d';
+    }
+    return s.split('T').first;
+  }
+
   @override
   Widget build(BuildContext context) {
     final patient = (_dossier?['patient'] as Map<String, dynamic>?) ?? {};
@@ -119,7 +132,7 @@ class _PatientDossierScreenState extends State<PatientDossierScreen> {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              'Né(e) le ${patient['date_of_birth'] ?? 'date non renseignée'}',
+                              'Né(e) le ${_formatBirthDate(patient['date_of_birth'])}',
                               style: const TextStyle(
                                   color: AppColors.textSecondary,
                                   fontSize: 13),
