@@ -689,12 +689,16 @@ class _BookingFlowState extends State<_BookingFlow> {
   }
 
   Future<void> _pickDate() async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final selectedDay = DateTime(_selectedDate.year, _selectedDate.month, _selectedDate.day);
+    final initial = selectedDay.isBefore(today) ? today : selectedDay;
+
     final picked = await showDatePicker(
       context: context,
-      initialDate: _selectedDate,
-      firstDate: DateTime.now(),
-      lastDate: DateTime.now().add(const Duration(days: 60)),
-      locale: const Locale('fr'),
+      initialDate: initial,
+      firstDate: today,
+      lastDate: today.add(const Duration(days: 60)),
       builder: (ctx, child) => Theme(
         data: ThemeData.light().copyWith(
           colorScheme: const ColorScheme.light(
