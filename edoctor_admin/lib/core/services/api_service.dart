@@ -9,6 +9,7 @@ import '../constants/app_colors.dart';
 import '../../data/models/claim_model.dart';
 import '../../data/models/hospital_model.dart';
 import '../../data/models/overview_metrics_model.dart';
+import '../../data/models/kpi_report_model.dart';
 import '../../data/models/pharmacy_model.dart';
 import '../../data/models/user_model.dart';
 import '../../data/models/admin_wallet_model.dart';
@@ -249,6 +250,18 @@ class ApiService {
       defaultErrorMessage: 'Erreur de chargement des statistiques.',
     ) as Map<String, dynamic>;
     return OverviewMetricsModel.fromJson(data);
+  }
+
+  static Future<KpiReportModel> getKpiReport({String period = 'month'}) async {
+    final token = await _getRequiredToken();
+    final uri = Uri.parse('$baseUrl${ApiConstants.adminKpiReport}')
+        .replace(queryParameters: {'period': period});
+    final response = await http.get(uri, headers: _headers(token));
+    final data = _processResponse(
+      response,
+      defaultErrorMessage: 'Erreur de chargement du rapport KPI.',
+    ) as Map<String, dynamic>;
+    return KpiReportModel.fromJson(data);
   }
 
   // ----------------------------------------------------

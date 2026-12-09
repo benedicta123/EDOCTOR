@@ -14,6 +14,7 @@ class ApiConstants {
 
   // Vue d'ensemble opérationnelle
   static const String adminOverview = '/admin/overview';
+  static const String adminKpiReport = '/admin/kpi-report';
 
   // Module Hôpitaux Partenaires & Accréditation
   static const String adminHospitals = '/admin/hospitals';

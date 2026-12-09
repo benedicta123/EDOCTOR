@@ -7,6 +7,7 @@ import '../../features/auth/login_screen.dart';
 
 enum AdminSection {
   overview,
+  kpi,
   hospitals,
   pharmacies,
   users,
@@ -165,6 +166,11 @@ class _AdminShellState extends State<AdminShell> {
                         icon: Icons.dashboard_rounded,
                         label: 'Vue d\'ensemble Réseau',
                         section: AdminSection.overview,
+                      ),
+                      _buildNavItem(
+                        icon: Icons.insights_rounded,
+                        label: 'Pilotage & KPI',
+                        section: AdminSection.kpi,
                       ),
                       const SizedBox(height: 16),
 

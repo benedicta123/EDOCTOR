@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Claim;
 use App\Models\Consultation;
 use App\Models\Hospital;
+use App\Models\HospitalAppointment;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Models\Pharmacy;
@@ -154,6 +155,199 @@ class AdminController extends Controller
                 'pending_hospitals' => $recentHospitalsPending,
                 'pending_pharmacies' => $recentPharmaciesPending,
             ],
+        ]);
+    }
+
+    /**
+     * GET /api/admin/kpi-report?period=week|month|year
+     * Rapport KPI détaillé et séries chronologiques pour le pilotage de la croissance eDoctor.
+     */
+    public function kpiReport(Request $request)
+    {
+        $this->ensureSuperAdmin($request);
+
+        $period = $request->query('period', 'month');
+        if (! in_array($period, ['week', 'month', 'year'], true)) {
+            $period = 'month';
+        }
+
+        $now = now();
+        if ($period === 'week') {
+            $start = $now->copy()->subDays(6)->startOfDay();
+            $prevStart = $start->copy()->subDays(7);
+            $prevEnd = $start->copy()->subSecond();
+            $buckets = 7;
+            $step = 'day';
+        } elseif ($period === 'year') {
+            $start = $now->copy()->subMonths(11)->startOfMonth();
+            $prevStart = $start->copy()->subMonths(12);
+            $prevEnd = $start->copy()->subSecond();
+            $buckets = 12;
+            $step = 'month';
+        } else {
+            $start = $now->copy()->subDays(29)->startOfDay();
+            $prevStart = $start->copy()->subDays(30);
+            $prevEnd = $start->copy()->subSecond();
+            $buckets = 30;
+            $step = 'day';
+        }
+
+        $growthPct = static function (float|int $curr, float|int $prev): float {
+            if ($prev <= 0) {
+                return $curr > 0 ? 100.0 : 0.0;
+            }
+            return round((($curr - $prev) / $prev) * 100, 1);
+        };
+
+        // 1. Nouveaux patients
+        $newPatients = User::where('role', 'patient')->whereBetween('created_at', [$start, $now])->count();
+        $prevPatients = User::where('role', 'patient')->whereBetween('created_at', [$prevStart, $prevEnd])->count();
+
+        // 2. Téléconsultations & Taux de prise en charge
+        $consultationsTotal = Consultation::whereBetween('created_at', [$start, $now])->count();
+        $prevConsultationsTotal = Consultation::whereBetween('created_at', [$prevStart, $prevEnd])->count();
+        $consultationsDone = Consultation::whereBetween('created_at', [$start, $now])->where('status', 'terminee')->count();
+        $consultationsHandled = Consultation::whereBetween('created_at', [$start, $now])
+            ->whereIn('status', ['en_cours', 'terminee'])
+            ->count();
+        $pickupRate = $consultationsTotal > 0 ? round(($consultationsHandled / $consultationsTotal) * 100, 1) : 0.0;
+
+        // 3. Rendez-vous physiques hôpital & Taux de présence
+        $apptTotal = HospitalAppointment::whereBetween('created_at', [$start, $now])->count();
+        $prevApptTotal = HospitalAppointment::whereBetween('created_at', [$prevStart, $prevEnd])->count();
+        $apptHonored = HospitalAppointment::whereBetween('created_at', [$start, $now])
+            ->whereIn('status', ['en_attente', 'en_consultation', 'termine'])
+            ->count();
+        $apptMissed = HospitalAppointment::whereBetween('created_at', [$start, $now])
+            ->where('status', 'rate')
+            ->count();
+        $attendanceRate = $apptTotal > 0 ? round(($apptHonored / $apptTotal) * 100, 1) : 0.0;
+
+        // 4. Ordonnances & Commandes Pharmacie (Taux de conversion)
+        $prescriptionsCount = Prescription::whereBetween('created_at', [$start, $now])->count();
+        $ordersCount = Order::whereBetween('created_at', [$start, $now])->count();
+        $prevOrdersCount = Order::whereBetween('created_at', [$prevStart, $prevEnd])->count();
+        $rxToOrderRate = $prescriptionsCount > 0 ? round(($ordersCount / $prescriptionsCount) * 100, 1) : 0.0;
+
+        // 5. Revenus & Commissions eDoctor (10%)
+        $paymentsRevenue = (float) Payment::whereBetween('created_at', [$start, $now])
+            ->whereIn('status', ['confirme', 'completed', 'paye'])
+            ->sum('amount');
+        $ordersRevenue = (float) Order::whereBetween('created_at', [$start, $now])
+            ->whereIn('status', ['terminee', 'recuperee', 'en_livraison', 'prete', 'payee'])
+            ->sum('total_amount');
+        $grossRevenue = $paymentsRevenue > 0 ? $paymentsRevenue : $ordersRevenue;
+
+        $prevPaymentsRevenue = (float) Payment::whereBetween('created_at', [$prevStart, $prevEnd])
+            ->whereIn('status', ['confirme', 'completed', 'paye'])
+            ->sum('amount');
+        $prevOrdersRevenue = (float) Order::whereBetween('created_at', [$prevStart, $prevEnd])
+            ->whereIn('status', ['terminee', 'recuperee', 'en_livraison', 'prete', 'payee'])
+            ->sum('total_amount');
+        $prevGrossRevenue = $prevPaymentsRevenue > 0 ? $prevPaymentsRevenue : $prevOrdersRevenue;
+
+        $edoctorCommission = (float) Payment::whereBetween('created_at', [$start, $now])
+            ->whereIn('status', ['confirme', 'completed', 'paye'])
+            ->sum('edoctor_fee');
+        if ($edoctorCommission <= 0 && $grossRevenue > 0) {
+            $edoctorCommission = round($grossRevenue * 0.10, 0);
+        }
+
+        // 6. Réclamations & Résolution
+        $claimsTotal = Claim::whereBetween('created_at', [$start, $now])->count();
+        $claimsResolved = Claim::whereBetween('created_at', [$start, $now])->where('status', 'resolu')->count();
+        $claimResolutionRate = $claimsTotal > 0 ? round(($claimsResolved / $claimsTotal) * 100, 1) : 100.0;
+
+        // 7. Séries chronologiques pour les graphiques
+        $series = [];
+        for ($i = 0; $i < $buckets; $i++) {
+            if ($step === 'month') {
+                $bStart = $start->copy()->addMonths($i)->startOfMonth();
+                $bEnd = $bStart->copy()->endOfMonth();
+                $label = $bStart->format('m/Y');
+            } else {
+                $bStart = $start->copy()->addDays($i)->startOfDay();
+                $bEnd = $bStart->copy()->endOfDay();
+                $label = $bStart->format('d/m');
+            }
+
+            $bPatients = User::where('role', 'patient')->whereBetween('created_at', [$bStart, $bEnd])->count();
+            $bConsults = Consultation::whereBetween('created_at', [$bStart, $bEnd])->count();
+            $bAppts = HospitalAppointment::whereBetween('created_at', [$bStart, $bEnd])->count();
+            $bOrders = Order::whereBetween('created_at', [$bStart, $bEnd])->count();
+            $bPay = (float) Payment::whereBetween('created_at', [$bStart, $bEnd])
+                ->whereIn('status', ['confirme', 'completed', 'paye'])
+                ->sum('amount');
+            $bOrdRev = (float) Order::whereBetween('created_at', [$bStart, $bEnd])
+                ->whereIn('status', ['terminee', 'recuperee', 'en_livraison', 'prete', 'payee'])
+                ->sum('total_amount');
+
+            $series[] = [
+                'label' => $label,
+                'patients' => $bPatients,
+                'consultations' => $bConsults,
+                'hospital_appointments' => $bAppts,
+                'orders' => $bOrders,
+                'revenue' => $bPay > 0 ? $bPay : $bOrdRev,
+            ];
+        }
+
+        // 8. Top services hospitaliers demandés
+        $topDepartments = HospitalAppointment::whereBetween('created_at', [$start, $now])
+            ->select('department', DB::raw('count(*) as total'))
+            ->groupBy('department')
+            ->orderByDesc('total')
+            ->take(6)
+            ->get();
+
+        return response()->json([
+            'period' => $period,
+            'range' => [
+                'start' => $start->toDateString(),
+                'end' => $now->toDateString(),
+            ],
+            'kpis' => [
+                'new_patients' => [
+                    'value' => $newPatients,
+                    'previous' => $prevPatients,
+                    'growth_pct' => $growthPct($newPatients, $prevPatients),
+                ],
+                'consultations' => [
+                    'total' => $consultationsTotal,
+                    'previous' => $prevConsultationsTotal,
+                    'completed' => $consultationsDone,
+                    'pickup_rate' => $pickupRate,
+                    'growth_pct' => $growthPct($consultationsTotal, $prevConsultationsTotal),
+                ],
+                'hospital_appointments' => [
+                    'total' => $apptTotal,
+                    'previous' => $prevApptTotal,
+                    'honored' => $apptHonored,
+                    'missed' => $apptMissed,
+                    'attendance_rate' => $attendanceRate,
+                    'growth_pct' => $growthPct($apptTotal, $prevApptTotal),
+                ],
+                'pharmacy' => [
+                    'prescriptions' => $prescriptionsCount,
+                    'orders' => $ordersCount,
+                    'previous_orders' => $prevOrdersCount,
+                    'conversion_rate' => $rxToOrderRate,
+                    'growth_pct' => $growthPct($ordersCount, $prevOrdersCount),
+                ],
+                'revenue' => [
+                    'gross_fcfa' => $grossRevenue,
+                    'previous_fcfa' => $prevGrossRevenue,
+                    'commission_fcfa' => $edoctorCommission,
+                    'growth_pct' => $growthPct($grossRevenue, $prevGrossRevenue),
+                ],
+                'claims' => [
+                    'total' => $claimsTotal,
+                    'resolved' => $claimsResolved,
+                    'resolution_rate' => $claimResolutionRate,
+                ],
+            ],
+            'series' => $series,
+            'top_departments' => $topDepartments,
         ]);
     }
 

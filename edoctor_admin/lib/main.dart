@@ -7,6 +7,7 @@ import 'features/auth/login_screen.dart';
 import 'features/claims/claims_screen.dart';
 import 'features/finance/finance_payouts_screen.dart';
 import 'features/hospitals/hospital_validation_screen.dart';
+import 'features/kpi/kpi_report_screen.dart';
 import 'features/overview/overview_screen.dart';
 import 'features/pharmacies/pharmacy_validation_screen.dart';
 import 'features/users/users_moderation_screen.dart';
@@ -69,6 +70,7 @@ class EDoctorAdminApp extends StatelessWidget {
       routes: {
         '/login': (_) => const LoginScreen(),
         '/overview': (_) => const OverviewScreen(),
+        '/kpi': (_) => const KpiReportScreen(),
         '/hospitals': (_) => const HospitalValidationScreen(),
         '/pharmacies': (_) => const PharmacyValidationScreen(),
         '/users': (_) => const UsersModerationScreen(),

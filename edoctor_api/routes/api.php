@@ -207,8 +207,9 @@ Route::middleware('auth:sanctum')->group(function () {
     // ESPACE SUPER-ADMIN & RÉGULATION NATIONALE
     // ==========================================
     Route::prefix('admin')->group(function () {
-        // Vue d'ensemble statistique nationale
+        // Vue d'ensemble statistique nationale & KPI de croissance
         Route::get('/overview', [AdminController::class, 'overview']);
+        Route::get('/kpi-report', [AdminController::class, 'kpiReport']);
 
         // Module de validation et conformité des Hôpitaux
         Route::get('/hospitals', [AdminController::class, 'hospitals']);
